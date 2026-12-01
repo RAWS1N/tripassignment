@@ -95,7 +95,35 @@ npm start              # node dist/server.js
 
 ## API
 
-All routes are under `/api`.
+### `GET /health`
+
+Reports the health of both suppliers and of what the API depends on: Redis, the Temporal server, and a Temporal worker polling the `hotel-offers` task queue. Each check has a 3 s timeout.
+
+```json
+{
+  "status": "degraded",
+  "suppliers": {
+    "supplierA": { "status": "up", "responseTimeMs": 22 },
+    "supplierB": { "status": "down", "responseTimeMs": 22, "error": "responded with 503" }
+  },
+  "dependencies": {
+    "redis": { "status": "up", "responseTimeMs": 13 },
+    "temporal": { "status": "up", "responseTimeMs": 15 },
+    "worker": { "status": "up", "responseTimeMs": 18 }
+  },
+  "timestamp": "2026-12-01T09:35:14.468Z"
+}
+```
+
+| `status`   | HTTP  | Meaning |
+|------------|-------|---------|
+| `ok`       | `200` | Both suppliers, Redis and Temporal are up |
+| `degraded` | `200` | One supplier is down; hotels are still served from the other |
+| `down`     | `503` | Both suppliers are down, Redis or Temporal is unreachable, or no worker is running |
+
+A worker counts as running if Temporal saw it poll within the last 90 seconds. An idle worker only polls about every 70 seconds, so a stopped worker can take up to about 90 seconds to show as `down`.
+
+All other routes are under `/api`.
 
 ### `GET /api/hotels`
 
@@ -152,6 +180,23 @@ curl -X POST http://localhost:5000/api/supplierB/up
 
 The switch is kept in memory and resets when the API restarts.
 
+## Postman collection
+
+Import [`hotel-orchestrator.postman_collection.json`](hotel-orchestrator.postman_collection.json) into Postman. The collection variable `baseUrl` defaults to `http://localhost:5000`; change it if the API runs elsewhere.
+
+| Folder | What it covers |
+|--------|----------------|
+| Hotels | City with overlaps (`delhi`), price range, city with no results (`paris`), all cities, invalid input |
+| Supplier down simulation | Take Supplier B down, fetch hotels, check `/health`, bring B back up. Run in order |
+| Health | `/health` with everything up |
+| Mock suppliers | Raw supplier endpoints and the down/up status |
+
+Every request has test scripts, so the whole collection can be run with Postman's Collection Runner or from the command line:
+
+```bash
+npx newman run hotel-orchestrator.postman_collection.json --env-var baseUrl=http://localhost:5000
+```
+
 ## Configuration
 
 | Variable            | Default                      | Used by        | Description                          |
@@ -159,8 +204,9 @@ The switch is kept in memory and resets when the API restarts.
 | `REDIS_URL`         | `redis://localhost:6379`     | API, worker    | Redis connection URL                 |
 | `TEMPORAL_ADDRESS`  | `localhost:7233`             | API, worker    | Temporal server address              |
 | `SUPPLIER_BASE_URL` | `http://localhost:5000/api`  | worker         | Base URL of the supplier APIs        |
+| `API_PORT`          | `5000`                       | Docker Compose | Port the API is published on, on the host. Set it in a `.env` file next to `docker-compose.yml` |
 
-The API listens on port `5000`.
+Inside the container the API always listens on port `5000`.
 
 ## Deployment
 

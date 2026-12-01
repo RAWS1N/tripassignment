@@ -10,7 +10,7 @@ services:
     build: .
     command: ["node", "dist/server.js"]
     ports:
-      - "5000:5000"
+      - "${API_PORT:-5000}:5000"   # host port; set API_PORT in .env to change it
     environment:
       REDIS_URL: redis://redis:6379
       TEMPORAL_ADDRESS: temporal:7233
@@ -56,7 +56,8 @@ services:
       - "127.0.0.1:7233:7233"   # gRPC (localhost only)
       - "127.0.0.1:8233:8233"   # Web UI (localhost only; use an SSH tunnel on a server)
     healthcheck:
-      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "localhost:7233"]
+      # healthy only once the "default" namespace exists (the API and worker need it)
+      test: ["CMD", "temporal", "operator", "namespace", "describe", "--namespace", "default", "--address", "localhost:7233"]
       interval: 5s
       timeout: 5s
       retries: 20
