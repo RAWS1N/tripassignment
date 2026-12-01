@@ -55,7 +55,7 @@ This starts four containers:
 |------------|-------------------------------------------------|------------------------------|
 | `api`      | Express API + mock suppliers                    | http://localhost:5000        |
 | `worker`   | Temporal worker (workflow + activities)         | none                         |
-| `redis`    | Redis 7                                         | `localhost:6379`             |
+| `redis`    | Redis 7                                         | `localhost:6379` (`REDIS_PORT`) |
 | `temporal` | Temporal dev server + Web UI                    | http://localhost:8233        |
 
 Try it:
@@ -204,9 +204,10 @@ npx newman run hotel-orchestrator.postman_collection.json --env-var baseUrl=http
 | `REDIS_URL`         | `redis://localhost:6379`     | API, worker    | Redis connection URL                 |
 | `TEMPORAL_ADDRESS`  | `localhost:7233`             | API, worker    | Temporal server address              |
 | `SUPPLIER_BASE_URL` | `http://localhost:5000/api`  | worker         | Base URL of the supplier APIs        |
-| `API_PORT`          | `5000`                       | Docker Compose | Port the API is published on, on the host. Set it in a `.env` file next to `docker-compose.yml` |
+| `API_PORT`          | `5000`                       | API, Docker Compose | Port the API listens on when run locally, and the host port Compose publishes it on |
+| `REDIS_PORT`        | `6379`                       | Docker Compose | Port Redis is published on, on the host (`127.0.0.1` only). Change it if a local Redis already uses `6379`; containers are unaffected |
 
-Inside the container the API always listens on port `5000`.
+The API and worker load a `.env` file from the working directory at startup (`src/env.ts`, using Node's `process.loadEnvFile`). Variables already set in the environment win over `.env`, so Docker Compose's values apply in the containers. `.env` is excluded from the image, and inside the container the API always listens on port `5000`.
 
 ## Deployment
 

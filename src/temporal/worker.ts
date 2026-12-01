@@ -1,4 +1,5 @@
 // Worker process: runs the workflow and activities. Start it alongside the API server.
+import '../env.ts';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NativeConnection, Worker } from '@temporalio/worker';

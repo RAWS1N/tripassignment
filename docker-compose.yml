@@ -40,7 +40,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "127.0.0.1:6379:6379"   # localhost only; containers use the compose network
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"   # localhost only; containers use the compose network. Set REDIS_PORT in .env if 6379 is taken
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
