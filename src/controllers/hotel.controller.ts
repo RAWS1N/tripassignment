@@ -1,39 +1,11 @@
 // hotel.controller.ts
+import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
+import { WorkflowFailedError } from "@temporalio/client";
 import { redis } from "../redis.ts";
-
-const BASE_URL = 'http://localhost:5000/api';
-
-const MIN_TTL_SECONDS = 240;
-const MAX_TTL_SECONDS = 360;
-const randomTtl = () =>
-    MIN_TTL_SECONDS + Math.floor(Math.random() * (MAX_TTL_SECONDS - MIN_TTL_SECONDS + 1));
-
-type Hotel = { hotelId: string; name: string; price: number; city: string; commissionPct: number };
-
-function dedupeCheapest(hotelsA: Hotel[], hotelsB: Hotel[]) {
-    const all = [
-        ...hotelsA.map(h => ({ ...h, supplier: 'Supplier A' })),
-        ...hotelsB.map(h => ({ ...h, supplier: 'Supplier B' })),
-    ];
-
-    const best = new Map<string, typeof all[number]>();
-
-    for (const hotel of all) {
-        const key = hotel.name.toLowerCase();
-        const existing = best.get(key);
-        if (!existing || hotel.price < existing.price) {
-            best.set(key, hotel);                    
-        }
-    }
-
-    return [...best.values()].map(h => ({
-        name: h.name,
-        price: h.price,
-        supplier: h.supplier,
-        commissionPct: h.commissionPct,
-    }));
-}
+import { getTemporalClient } from "../temporal/client.ts";
+import { TASK_QUEUE } from "../temporal/shared.ts";
+import { hotelOffersWorkflow } from "../temporal/workflows.ts";
 
 export const getHotels = async (req: Request, res: Response) => {
     const city = typeof req.query.city === 'string' ? req.query.city.trim().toLowerCase() : '';
@@ -46,27 +18,26 @@ export const getHotels = async (req: Request, res: Response) => {
         return res.status(400).json({ error: "'minPrice' cannot be greater than 'maxPrice'" });
     }
 
-    const [aRes, bRes] = await Promise.all([
-        fetch(`${BASE_URL}/supplierA/hotels`),
-        fetch(`${BASE_URL}/supplierB/hotels`),
-    ]);
-
-    const a = await aRes.json();
-    const b = await bRes.json();
-
-    const byCity = (h: Hotel) => !city || h.city === city;
-    const deduped = dedupeCheapest(a.data.filter(byCity), b.data.filter(byCity));
-
-    const key = `hotels:${city || 'all'}`;
-    const tx = redis.multi().del(key);
-    if (deduped.length > 0) {
-        tx.zAdd(key, deduped.map(h => ({ score: h.price, value: JSON.stringify(h) })))
-          .expire(key, randomTtl());
+    // Temporal workflow: fetch both suppliers in parallel, dedupe, save to Redis
+    try {
+        const client = await getTemporalClient();
+        await client.workflow.execute(hotelOffersWorkflow, {
+            taskQueue: TASK_QUEUE,
+            workflowId: `hotels-${city || 'all'}-${randomUUID()}`,
+            args: [city],
+        });
+    } catch (err) {
+        if (err instanceof WorkflowFailedError) {
+            console.error('[hotels] workflow failed:', err.cause?.message);
+            return res.status(502).json({ error: err.cause?.message ?? 'Hotel workflow failed' });
+        }
+        console.error('[hotels] could not run workflow:', err);
+        return res.status(503).json({ error: 'Hotel service unavailable' });
     }
-    await tx.exec();
 
+    // Price filtering inside Redis: ZRANGE key min max BYSCORE (inclusive, sorted by price)
     const members = await redis.zRange(
-        key,
+        `hotels:${city || 'all'}`,
         minPrice,
         maxPrice === Infinity ? '+inf' : maxPrice,
         { BY: 'SCORE' },
