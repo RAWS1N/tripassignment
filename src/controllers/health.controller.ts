@@ -6,15 +6,11 @@ import { TASK_QUEUE } from "../temporal/shared.ts";
 const SUPPLIER_BASE_URL = process.env.SUPPLIER_BASE_URL || 'http://localhost:5000/api';
 const CHECK_TIMEOUT_MS = 3000;
 
-// A worker long-polls Temporal, and its "last seen" time is only refreshed every ~70 s
-// while idle. Temporal also keeps listing a stopped worker for a while, so a worker
-// counts as alive only if it was seen within this window.
 const WORKER_SEEN_WITHIN_SECONDS = 90;
 const TASK_QUEUE_TYPES = { workflow: 1, activity: 2 } as const;   // TASK_QUEUE_TYPE_WORKFLOW / _ACTIVITY
 
 type Check = { status: 'up' | 'down'; responseTimeMs: number; error?: string };
 
-// Runs one check with a timeout and measures how long it took
 async function runCheck(fn: () => Promise<unknown>): Promise<Check> {
     const start = Date.now();
     try {
@@ -33,7 +29,6 @@ async function checkSupplier(path: string) {
     if (!res.ok) throw new Error(`responded with ${res.status}`);
 }
 
-// Is at least one worker polling both the workflow and activity side of the task queue?
 async function checkWorker() {
     const client = await getTemporalClient();
     const nowSeconds = Date.now() / 1000;

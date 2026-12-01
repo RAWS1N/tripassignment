@@ -1,5 +1,3 @@
-// Activities: the steps that talk to the outside world (HTTP, Redis).
-// Temporal retries them on failure according to the workflow's retry policy.
 import { log } from '@temporalio/activity';
 import { redis } from '../redis.ts';
 import type { Hotel, HotelOffer, Supplier } from './shared.ts';
